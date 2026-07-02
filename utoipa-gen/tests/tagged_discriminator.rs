@@ -2,7 +2,6 @@ use utoipa::ToSchema;
 use serde::{Serialize, Deserialize};
 
 #[test]
-#[cfg(feature = "tagged_discriminator")]
 fn derive_enum_tagged_discriminator() {
 
     #[derive(ToSchema, Serialize, Deserialize)]
@@ -49,7 +48,6 @@ fn derive_enum_tagged_discriminator() {
 }
 
 #[test]
-#[cfg(feature = "tagged_discriminator")]
 fn derive_enum_tagged_discriminator_complex() {
     #[derive(ToSchema, Serialize, Deserialize)]
     struct Item {
@@ -128,7 +126,6 @@ fn derive_enum_tagged_discriminator_complex() {
 }
 
 #[test]
-#[cfg(feature = "tagged_discriminator")]
 fn derive_enum_tagged_discriminator_struct_variants() {
     #[derive(ToSchema, Serialize, Deserialize)]
     struct PersonalBody {
@@ -201,7 +198,6 @@ fn derive_enum_tagged_discriminator_struct_variants() {
 }
 
 #[test]
-#[cfg(feature = "tagged_discriminator")]
 fn derive_enum_tagged_discriminator_generic_enum_falls_back_inline() {
     #[derive(ToSchema, Serialize, Deserialize)]
     #[serde(tag = "kind")]

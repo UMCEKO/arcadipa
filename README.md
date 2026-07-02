@@ -5,20 +5,21 @@
 > the `utoipa-5.5.0` tag.
 >
 > Upstream has a number of valuable PRs and issues that have sat unaddressed for a long
-> time. Arcadipa merges them — and adds its own fixes — so they can be used today. Each
-> addition is opt-in (feature-gated or otherwise inert): with nothing enabled the output
-> is byte-identical to upstream 5.5.0. Crate names are unchanged (`utoipa`,
-> `utoipa-gen`), so arcadipa is a drop-in via a `[patch.crates-io]` git dependency
-> pinned by SHA. Fixes are offered upstream where there's any sign of life.
+> time. Arcadipa merges them — and adds its own fixes — **as mainline behavior, no
+> feature gates**: where the upstream output is considered broken, arcadipa's default
+> output intentionally differs, and every such divergence is documented below. Crate
+> names are unchanged (`utoipa`, `utoipa-gen`), so arcadipa is a drop-in via a
+> `[patch.crates-io]` git dependency pinned by SHA. Fixes are offered upstream where
+> there's any sign of life.
 >
-> ## Patches carried
+> ## Divergences from upstream
 >
-> ### `tagged_discriminator` (cargo feature) — [#1456](https://github.com/juhaku/utoipa/issues/1456) / [PR #1501](https://github.com/juhaku/utoipa/pull/1501)
+> ### Tagged-enum discriminator — [#1456](https://github.com/juhaku/utoipa/issues/1456) / [PR #1501](https://github.com/juhaku/utoipa/pull/1501)
 >
 > Upstream documents internally tagged serde enums (`#[serde(tag = "...")]`) as
 > **anonymous inline `oneOf` variants**, which OpenAPI client generators mangle into
 > unusable unions (`FooOneOf` / `FooOneOf1` in dart-dio, "all branches required" in the
-> plain dart generator). With the feature enabled:
+> plain dart generator). In arcadipa:
 >
 > - **[PR #1501](https://github.com/juhaku/utoipa/pull/1501)** (by
 >   [@juliuslipp](https://github.com/juliuslipp)), manually merged: newtype variants
@@ -27,7 +28,7 @@
 > - **A struct-variant extension** on top: struct variants of non-generic enums are
 >   synthesized into a **named `{Enum}{Variant}` component** (discriminator tag property
 >   included, registered via `ToSchema::schemas()`), referenced from the `oneOf` and
->   added to the mapping. Generic enums keep the pre-feature inline shape.
+>   added to the mapping. Generic enums keep the upstream inline shape.
 
 ---
 
@@ -150,7 +151,6 @@ and the `ipa` is _api_ reversed. Aaand... `ipa` is also an awesome type of beer 
 - **`rc_schema`**: Add `ToSchema` support for `Arc<T>` and `Rc<T>` types. **Note!** serde `rc` feature flag must be enabled separately to allow
   serialization and deserialization of `Arc<T>` and `Rc<T>` types. See more about [serde feature flags](https://serde.rs/feature-flags.html).
 - **`config`** Enables [`utoipa-config`](./utoipa-config/README.md) for the project which allows defining global configuration options for `utoipa`.
-- **`tagged_discriminator`**: Changes the schema generation for internally tagged enums. Instead of wrapping variants in an anonymous `allOf` object to inject the discriminator tag, it generates a cleaner schema with `oneOf` and a top-level `discriminator` field. This provides better compatibility with some client generators (e.g. openapi-generator for TypeScript/Java) which struggle with the default nested structure.
 
 ### Default Library Support
 

@@ -1,9 +1,14 @@
 ---
 source: utoipa-gen/tests/schema_derive_test.rs
 expression: value
-snapshot_kind: text
 ---
 {
+  "discriminator": {
+    "mapping": {
+      "NamedFields": "#/components/schemas/BarNamedFields"
+    },
+    "propertyName": "tag"
+  },
   "oneOf": [
     {
       "properties": {
@@ -20,31 +25,7 @@ snapshot_kind: text
       "type": "object"
     },
     {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "names": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "tag": {
-          "enum": [
-            "NamedFields"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "tag"
-      ],
-      "type": "object"
+      "$ref": "#/components/schemas/BarNamedFields"
     }
   ]
 }
