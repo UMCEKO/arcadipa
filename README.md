@@ -1,3 +1,32 @@
+# utoipa-tagged-discriminator
+
+> **This is a fork of [juhaku/utoipa](https://github.com/juhaku/utoipa)** (based on the
+> `utoipa-5.5.0` tag), published because upstream currently documents internally tagged
+> serde enums (`#[serde(tag = "...")]`) as **anonymous inline `oneOf` variants**, which
+> OpenAPI client generators mangle into unusable unions (e.g. `FooOneOf` / `FooOneOf1`
+> in dart-dio, "all branches required" in the plain dart generator). This is tracked
+> upstream as [utoipa#1456](https://github.com/juhaku/utoipa/issues/1456), and the fix
+> PR [utoipa#1501](https://github.com/juhaku/utoipa/pull/1501) has sat unreviewed —
+> this fork exists to use it without waiting.
+>
+> It carries exactly one addition, the opt-in **`tagged_discriminator`** cargo feature:
+>
+> - **[PR #1501](https://github.com/juhaku/utoipa/pull/1501)** (by
+>   [@juliuslipp](https://github.com/juliuslipp)), manually merged: newtype variants
+>   referencing a named `ToSchema` type become bare `$ref`s in the `oneOf` with a
+>   top-level `discriminator` + mapping.
+> - **A struct-variant extension** on top: struct variants of non-generic enums are
+>   synthesized into a **named `{Enum}{Variant}` component** (discriminator tag property
+>   included, registered via `ToSchema::schemas()`), referenced from the `oneOf` and
+>   added to the mapping. Generic enums keep the pre-feature inline shape.
+>
+> Default output (feature disabled) is byte-identical to upstream 5.5.0. The crate
+> names are unchanged (`utoipa`, `utoipa-gen`) so it can be consumed with a
+> `[patch.crates-io]` git dependency pinned by SHA. The fork is intended to be
+> **temporary** — it dies the day upstream ships equivalent support.
+
+---
+
 # utoipa - Auto-generated OpenAPI documentation
 
 [![Utoipa build](https://github.com/juhaku/utoipa/actions/workflows/build.yaml/badge.svg)](https://github.com/juhaku/utoipa/actions/workflows/build.yaml)
