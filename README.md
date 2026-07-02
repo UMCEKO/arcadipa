@@ -1,12 +1,15 @@
-# utoipa-patched
+# arcadipa
 
-> **This is a fork of [juhaku/utoipa](https://github.com/juhaku/utoipa)** (based on the
-> `utoipa-5.5.0` tag) that carries **unmerged upstream fixes** — upstream has a number of
-> valuable PRs that have sat unreviewed for a long time; this fork exists to use them
-> without waiting. Each patch is opt-in (feature-gated or otherwise inert), so with
-> nothing enabled the output is byte-identical to upstream 5.5.0. Crate names are
-> unchanged (`utoipa`, `utoipa-gen`) so the fork is consumed with a `[patch.crates-io]`
-> git dependency pinned by SHA. Every patch dies the day upstream ships an equivalent.
+> **Arcadipa** (Arcadia × ipa — utoipa is utopia × ipa; Arcadia is the other paradise) is
+> a **continuation fork of [juhaku/utoipa](https://github.com/juhaku/utoipa)**, based on
+> the `utoipa-5.5.0` tag.
+>
+> Upstream has a number of valuable PRs and issues that have sat unaddressed for a long
+> time. Arcadipa merges them — and adds its own fixes — so they can be used today. Each
+> addition is opt-in (feature-gated or otherwise inert): with nothing enabled the output
+> is byte-identical to upstream 5.5.0. Crate names are unchanged (`utoipa`,
+> `utoipa-gen`), so arcadipa is a drop-in via a `[patch.crates-io]` git dependency
+> pinned by SHA. Fixes are offered upstream where there's any sign of life.
 >
 > ## Patches carried
 >
