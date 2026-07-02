@@ -21,7 +21,7 @@ use crate::{
     },
     doc_comment::CommentAttributes,
     schema_type::SchemaType,
-    Array, AttributesExt, Diagnostics, ToTokensDiagnostics,
+    as_tokens_or_diagnostics, Array, AttributesExt, Diagnostics, ToTokensDiagnostics,
 };
 
 use super::{features, serde, NamedStructSchema, Root, UnnamedStructSchema};
@@ -358,9 +358,38 @@ impl<'p> MixedEnum<'p> {
             .flat_map(|item| std::mem::take(&mut item.schema_references))
             .collect::<Vec<_>>();
 
+        // If feature enabled, we might use discriminator from internally tagged variants
+        #[allow(unused_mut)]
+        let mut discriminator_tokens = if discriminator.is_some() {
+             Some(as_tokens_or_diagnostics!(&discriminator))
+        } else {
+             None
+        };
+
+        #[cfg(feature = "tagged_discriminator")]
+        if discriminator_tokens.is_none() {
+            if let SerdeEnumRepr::InternallyTagged { tag } = &container_rules.enum_repr {
+                let mappings = items.iter().filter_map(|item| {
+                    item.discriminator_variant.as_ref().map(|(variant_tag, schema_name)| {
+                        let variant_tag_token = variant_tag.to_token_stream();
+                        quote! {
+                            (#variant_tag_token, format!("#/components/schemas/{}", #schema_name))
+                        }
+                    })
+                }).collect::<Vec<_>>();
+
+                if !mappings.is_empty() {
+                    let mappings = Array::Owned(mappings);
+                    discriminator_tokens = Some(quote! {
+                         .discriminator(Some(utoipa::openapi::schema::Discriminator::with_mapping(#tag, #mappings)))
+                    });
+                }
+            }
+        }
+
         let one_of_enum = OneOf {
             items: &Array::Owned(items),
-            discriminator,
+            discriminator: discriminator_tokens,
         };
 
         let _ = pop_feature!(features => Feature::NoRecursion(_));
@@ -386,6 +415,8 @@ impl ToTokens for MixedEnum<'_> {
 struct MixedEnumContent {
     tokens: TokenStream,
     schema_references: Vec<SchemaReference>,
+    #[allow(dead_code)]
+    discriminator_variant: Option<(String, TokenStream)>,
 }
 
 impl MixedEnumContent {
@@ -415,9 +446,11 @@ impl MixedEnumContent {
         }
 
         let mut schema_references: Vec<SchemaReference> = Vec::new();
+        let mut discriminator_variant = None;
+
         match &variant.fields {
             Fields::Named(named) => {
-                let (variant_tokens, references) =
+                let (variant_tokens, references, disc_variant) =
                     MixedEnumContent::get_named_tokens_with_schema_references(
                         root,
                         MixedEnumVariant {
@@ -431,10 +464,11 @@ impl MixedEnumContent {
                         rename_all,
                     )?;
                 schema_references.extend(references);
+                discriminator_variant = disc_variant;
                 variant_tokens.to_tokens(&mut tokens);
             }
             Fields::Unnamed(unnamed) => {
-                let (variant_tokens, references) =
+                let (variant_tokens, references, disc_variant) =
                     MixedEnumContent::get_unnamed_tokens_with_schema_reference(
                         root,
                         MixedEnumVariant {
@@ -449,6 +483,7 @@ impl MixedEnumContent {
                     )?;
 
                 schema_references.extend(references);
+                discriminator_variant = disc_variant;
                 variant_tokens.to_tokens(&mut tokens);
             }
             Fields::Unit => {
@@ -466,6 +501,7 @@ impl MixedEnumContent {
         Ok(Self {
             tokens,
             schema_references,
+            discriminator_variant,
         })
     }
 
@@ -476,7 +512,7 @@ impl MixedEnumContent {
         serde_container: &SerdeContainer,
         variant_serde_rules: SerdeValue,
         rename_all: Option<&RenameAll>,
-    ) -> Result<(TokenStream, Vec<SchemaReference>), Diagnostics> {
+    ) -> Result<(TokenStream, Vec<SchemaReference>, Option<(String, TokenStream)>), Diagnostics> {
         let MixedEnumVariant {
             variant,
             fields,
@@ -491,6 +527,17 @@ impl MixedEnumContent {
             rename_all,
         );
         let name = renamed.unwrap_or(Cow::Owned(name));
+
+        // Captured before `root` is re-bound to the variant below: the synthesized
+        // component for internally tagged struct variants is named `{Enum}{Variant}`,
+        // and generic enums are excluded (one literal name cannot represent multiple
+        // instantiations).
+        #[cfg(feature = "tagged_discriminator")]
+        let enum_ident_str = root.ident.to_string();
+        #[cfg(feature = "tagged_discriminator")]
+        let enum_has_generics = !root.generics.params.is_empty();
+        #[cfg(feature = "tagged_discriminator")]
+        let variant_ident_str = variant.ident.to_string();
 
         let root = &Root {
             ident: &variant.ident,
@@ -510,6 +557,7 @@ impl MixedEnumContent {
                         .features(enum_features)
                         .to_token_stream(),
                     schema.fields_references,
+                    None,
                 )
             }
             SerdeEnumRepr::InternallyTagged { tag } => {
@@ -517,32 +565,63 @@ impl MixedEnumContent {
                     MixedEnumContent::split_enum_features(variant_features);
                 let schema = NamedStructSchema::new(root, fields, variant_features)?;
 
+                let is_all_of = schema.is_all_of;
                 let mut schema_tokens = schema.to_token_stream();
-                (
-                    if schema.is_all_of {
-                        let object_builder_tokens =
-                            quote! { utoipa::openapi::schema::Object::builder() };
-                        let enum_schema_tokens =
-                            EnumSchema::<ObjectSchema>::tagged(object_builder_tokens)
-                                .tag(tag, PlainSchema::for_name(name.as_ref()))
-                                .features(enum_features)
-                                .to_token_stream();
-                        schema_tokens.extend(quote! {
-                            .item(#enum_schema_tokens)
-                        });
-                        schema_tokens
-                    } else {
-                        EnumSchema::<ObjectSchema>::tagged(schema_tokens)
+                let variant_tokens = if is_all_of {
+                    let object_builder_tokens =
+                        quote! { utoipa::openapi::schema::Object::builder() };
+                    let enum_schema_tokens =
+                        EnumSchema::<ObjectSchema>::tagged(object_builder_tokens)
                             .tag(tag, PlainSchema::for_name(name.as_ref()))
                             .features(enum_features)
-                            .to_token_stream()
-                    },
-                    schema.fields_references,
-                )
+                            .to_token_stream();
+                    schema_tokens.extend(quote! {
+                        .item(#enum_schema_tokens)
+                    });
+                    schema_tokens
+                } else {
+                    EnumSchema::<ObjectSchema>::tagged(schema_tokens)
+                        .tag(tag, PlainSchema::for_name(name.as_ref()))
+                        .features(enum_features)
+                        .to_token_stream()
+                };
+
+                #[cfg(feature = "tagged_discriminator")]
+                {
+                    if !enum_has_generics {
+                        // Register the variant object (tag property included) as a
+                        // NAMED component `{Enum}{Variant}` and reference it from the
+                        // oneOf, so the variant participates in the discriminator
+                        // mapping and client generators see a real tagged union.
+                        let component_name =
+                            format!("{enum_ident_str}{variant_ident_str}");
+                        let mut references = schema.fields_references;
+                        references.push(SchemaReference {
+                            name: quote! { String::from(#component_name) },
+                            tokens: quote! {
+                                Into::<utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>>::into(#variant_tokens)
+                            },
+                            references: TokenStream::new(),
+                            is_inline: false,
+                            no_recursion: false,
+                        });
+                        (
+                            quote! { utoipa::openapi::schema::Ref::from_schema_name(#component_name) },
+                            references,
+                            Some((name.as_ref().to_string(), quote! { #component_name })),
+                        )
+                    } else {
+                        (variant_tokens, schema.fields_references, None)
+                    }
+                }
+                #[cfg(not(feature = "tagged_discriminator"))]
+                {
+                    (variant_tokens, schema.fields_references, None)
+                }
             }
             SerdeEnumRepr::Untagged => {
                 let schema = NamedStructSchema::new(root, fields, variant_features)?;
-                (schema.to_token_stream(), schema.fields_references)
+                (schema.to_token_stream(), schema.fields_references, None)
             }
             SerdeEnumRepr::AdjacentlyTagged { tag, content } => {
                 let (enum_features, variant_features) =
@@ -556,6 +635,7 @@ impl MixedEnumContent {
                         .features(enum_features)
                         .to_token_stream(),
                     schema.fields_references,
+                    None,
                 )
             }
             SerdeEnumRepr::UnfinishedAdjacentlyTagged { .. } => unreachable!(
@@ -573,7 +653,7 @@ impl MixedEnumContent {
         serde_container: &SerdeContainer,
         variant_serde_rules: SerdeValue,
         rename_all: Option<&RenameAll>,
-    ) -> Result<(TokenStream, Vec<SchemaReference>), Diagnostics> {
+    ) -> Result<(TokenStream, Vec<SchemaReference>, Option<(String, TokenStream)>), Diagnostics> {
         let MixedEnumVariant {
             variant,
             fields,
@@ -607,6 +687,7 @@ impl MixedEnumContent {
                         .features(enum_features)
                         .to_token_stream(),
                     schema.schema_references,
+                    None,
                 )
             }
             SerdeEnumRepr::InternallyTagged { tag } => {
@@ -623,17 +704,49 @@ impl MixedEnumContent {
                     .iter()
                     .any(|type_tree| type_tree.value_type == ValueType::Object);
 
-                (
-                    EnumSchema::<InternallyTaggedUnnamedSchema>::new(schema_tokens, is_reference)
-                        .tag(tag, PlainSchema::for_name(name.as_ref()))
-                        .features(enum_features)
-                        .to_token_stream(),
-                    schema.schema_references,
-                )
+                #[cfg(feature = "tagged_discriminator")]
+                {
+                    if is_reference {
+                        let field = fields.first().unwrap();
+                        let type_path = &field.ty;
+                        let schema_name = quote! {
+                            <#type_path as utoipa::ToSchema>::name()
+                        };
+
+                        // Clean schema reference generation
+                        (
+                             EnumSchema::<InternallyTaggedUnnamedSchema>::new_clean_reference(schema_tokens)
+                                .features(enum_features)
+                                .to_token_stream(),
+                            schema.schema_references,
+                            Some((name.as_ref().to_string(), schema_name)),
+                        )
+                    } else {
+                        (
+                            EnumSchema::<InternallyTaggedUnnamedSchema>::new(schema_tokens, is_reference)
+                                .tag(tag, PlainSchema::for_name(name.as_ref()))
+                                .features(enum_features)
+                                .to_token_stream(),
+                            schema.schema_references,
+                            None,
+                        )
+                    }
+                }
+                #[cfg(not(feature = "tagged_discriminator"))]
+                {
+                     (
+                        EnumSchema::<InternallyTaggedUnnamedSchema>::new(schema_tokens, is_reference)
+                            .tag(tag, PlainSchema::for_name(name.as_ref()))
+                            .features(enum_features)
+                            .to_token_stream(),
+                        schema.schema_references,
+                        None,
+                    )
+                }
             }
             SerdeEnumRepr::Untagged => {
                 let schema = UnnamedStructSchema::new(root, fields, variant_features)?;
-                (schema.to_token_stream(), schema.schema_references)
+                (schema.to_token_stream(), schema.schema_references, None)
             }
             SerdeEnumRepr::AdjacentlyTagged { tag, content } => {
                 if fields.len() > 1 {
@@ -655,6 +768,7 @@ impl MixedEnumContent {
                         .features(enum_features)
                         .to_token_stream(),
                     schema.schema_references,
+                    None,
                 )
             }
             SerdeEnumRepr::UnfinishedAdjacentlyTagged { .. } => unreachable!(
@@ -856,6 +970,16 @@ impl EnumSchema<InternallyTaggedUnnamedSchema> {
         }
     }
 
+    #[cfg(feature = "tagged_discriminator")]
+    fn new_clean_reference<T: ToTokens>(item: T) -> Self {
+        let schema = item.to_token_stream();
+        Self {
+            content: Some(InternallyTaggedUnnamedSchema(schema, true)),
+            untagged: false,
+            features: Vec::new(),
+        }
+    }
+
     fn tag(mut self, tag: &str, tag_schema: PlainSchema) -> Self {
         let content = self
             .content
@@ -994,7 +1118,7 @@ impl ToTokens for PlainSchema {
 #[cfg_attr(feature = "debug", derive(Debug))]
 pub struct OneOf<'a, T: ToTokens> {
     items: &'a Array<'a, T>,
-    discriminator: Option<Feature>,
+    discriminator: Option<TokenStream>,
 }
 
 impl<'a, T> ToTokens for OneOf<'a, T>
@@ -1015,7 +1139,10 @@ where
         });
 
         // discriminator tokens will not fail
-        let discriminator = self.discriminator.to_token_stream();
+        let discriminator = match &self.discriminator {
+            Some(discriminator) => discriminator.clone(),
+            None => TokenStream::new(),
+        };
 
         tokens.extend(quote! {
             Into::<utoipa::openapi::schema::OneOfBuilder>::into(utoipa::openapi::OneOf::with_capacity(#len))
