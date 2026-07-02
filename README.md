@@ -1,15 +1,21 @@
-# utoipa-tagged-discriminator
+# utoipa-patched
 
 > **This is a fork of [juhaku/utoipa](https://github.com/juhaku/utoipa)** (based on the
-> `utoipa-5.5.0` tag), published because upstream currently documents internally tagged
-> serde enums (`#[serde(tag = "...")]`) as **anonymous inline `oneOf` variants**, which
-> OpenAPI client generators mangle into unusable unions (e.g. `FooOneOf` / `FooOneOf1`
-> in dart-dio, "all branches required" in the plain dart generator). This is tracked
-> upstream as [utoipa#1456](https://github.com/juhaku/utoipa/issues/1456), and the fix
-> PR [utoipa#1501](https://github.com/juhaku/utoipa/pull/1501) has sat unreviewed —
-> this fork exists to use it without waiting.
+> `utoipa-5.5.0` tag) that carries **unmerged upstream fixes** — upstream has a number of
+> valuable PRs that have sat unreviewed for a long time; this fork exists to use them
+> without waiting. Each patch is opt-in (feature-gated or otherwise inert), so with
+> nothing enabled the output is byte-identical to upstream 5.5.0. Crate names are
+> unchanged (`utoipa`, `utoipa-gen`) so the fork is consumed with a `[patch.crates-io]`
+> git dependency pinned by SHA. Every patch dies the day upstream ships an equivalent.
 >
-> It carries exactly one addition, the opt-in **`tagged_discriminator`** cargo feature:
+> ## Patches carried
+>
+> ### `tagged_discriminator` (cargo feature) — [#1456](https://github.com/juhaku/utoipa/issues/1456) / [PR #1501](https://github.com/juhaku/utoipa/pull/1501)
+>
+> Upstream documents internally tagged serde enums (`#[serde(tag = "...")]`) as
+> **anonymous inline `oneOf` variants**, which OpenAPI client generators mangle into
+> unusable unions (`FooOneOf` / `FooOneOf1` in dart-dio, "all branches required" in the
+> plain dart generator). With the feature enabled:
 >
 > - **[PR #1501](https://github.com/juhaku/utoipa/pull/1501)** (by
 >   [@juliuslipp](https://github.com/juliuslipp)), manually merged: newtype variants
@@ -19,11 +25,6 @@
 >   synthesized into a **named `{Enum}{Variant}` component** (discriminator tag property
 >   included, registered via `ToSchema::schemas()`), referenced from the `oneOf` and
 >   added to the mapping. Generic enums keep the pre-feature inline shape.
->
-> Default output (feature disabled) is byte-identical to upstream 5.5.0. The crate
-> names are unchanged (`utoipa`, `utoipa-gen`) so it can be consumed with a
-> `[patch.crates-io]` git dependency pinned by SHA. The fork is intended to be
-> **temporary** — it dies the day upstream ships equivalent support.
 
 ---
 
